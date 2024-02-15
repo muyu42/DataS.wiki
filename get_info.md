@@ -6,35 +6,32 @@
 
 # embeding
 
-
+取最后一层，然后归一化，注意张量维度size
+注意device之间的移动
 
 ```
-    def _get_embeddings_and_ppl(self, input_text):
-        inputs = self.tokenizer(input_text, return_tensors='pt')
-        with torch.no_grad():
+    def _get_embeddings(self, input_text, max_length=1024):
+        inputs = self.tokenizer(input_text, return_tensors="pt", truncation=True, max_length=max_length)#.to(device)
+        with torch.no_grad(): # 推理
             outputs = self.model(**inputs, output_hidden_states=True)
-        logits = outputs.logits
-        hidden_states = outputs.hidden_states[-1]  # Using the last layer hidden state
 
-        # Calculate PPL
-        shift_logits = logits[..., :-1, :].contiguous()
-        shift_labels = inputs["input_ids"][..., 1:].contiguous()
-        loss = torch.nn.functional.cross_entropy(shift_logits.view(-1, shift_logits.size(-1)), shift_labels.view(-1), reduction='none')
-        loss = loss.view(shift_labels.size())
-        ppl = torch.exp(loss.mean())
 
-        return hidden_states, ppl.item()
+        hidden_states = outputs.hidden_states
+        embeddings = hidden_states[-1]  # Using the last layer hidden state
+        sentence_embedding = embeddings.mean(dim=1)
+
+        return sentence_embedding#.to('cpu')
 ```
 
 # ppl/loss
 
 ```
-    def _get_embeddings_and_ppl(self, input_text):
+    def _get_ppl(self, input_text):
         inputs = self.tokenizer(input_text, return_tensors='pt')
         with torch.no_grad():
             outputs = self.model(**inputs, output_hidden_states=True)
         logits = outputs.logits
-        hidden_states = outputs.hidden_states[-1]  # Using the last layer hidden state
+        
 
         # Calculate PPL
         shift_logits = logits[..., :-1, :].contiguous()
@@ -43,7 +40,20 @@
         loss = loss.view(shift_labels.size())
         ppl = torch.exp(loss.mean())
 
-        return hidden_states, ppl.item()
+        return  ppl.item()
+
+```
+或者
+
+```
+    def _get_ppl(self, input_text, max_length=1024):
+        inputs = self.tokenizer(input_text, return_tensors="pt", truncation=True, max_length=max_length)#.to(device)
+        with torch.no_grad(): 
+            outputs = model(input_ids, labels=input_ids.contiguous())
+        loss = outputs.loss
+        perplexity = torch.exp(loss)
+        return perplexity #.to('cpu')
+
 ```
 
 # 梯度
@@ -108,6 +118,7 @@
     def inference_and_save_info_pipeline(self, output_dir):
         embeddings_collection = []
         ppls = []
+        all_gradients = {}
 
         for entry in self.dataset:
             input_text = entry['text']
