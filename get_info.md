@@ -6,10 +6,117 @@
 
 # embeding
 
+
+
+```
+    def _get_embeddings_and_ppl(self, input_text):
+        inputs = self.tokenizer(input_text, return_tensors='pt')
+        with torch.no_grad():
+            outputs = self.model(**inputs, output_hidden_states=True)
+        logits = outputs.logits
+        hidden_states = outputs.hidden_states[-1]  # Using the last layer hidden state
+
+        # Calculate PPL
+        shift_logits = logits[..., :-1, :].contiguous()
+        shift_labels = inputs["input_ids"][..., 1:].contiguous()
+        loss = torch.nn.functional.cross_entropy(shift_logits.view(-1, shift_logits.size(-1)), shift_labels.view(-1), reduction='none')
+        loss = loss.view(shift_labels.size())
+        ppl = torch.exp(loss.mean())
+
+        return hidden_states, ppl.item()
+```
+
 # ppl/loss
 
+```
+    def _get_embeddings_and_ppl(self, input_text):
+        inputs = self.tokenizer(input_text, return_tensors='pt')
+        with torch.no_grad():
+            outputs = self.model(**inputs, output_hidden_states=True)
+        logits = outputs.logits
+        hidden_states = outputs.hidden_states[-1]  # Using the last layer hidden state
+
+        # Calculate PPL
+        shift_logits = logits[..., :-1, :].contiguous()
+        shift_labels = inputs["input_ids"][..., 1:].contiguous()
+        loss = torch.nn.functional.cross_entropy(shift_logits.view(-1, shift_logits.size(-1)), shift_labels.view(-1), reduction='none')
+        loss = loss.view(shift_labels.size())
+        ppl = torch.exp(loss.mean())
+
+        return hidden_states, ppl.item()
+```
 
 # 梯度
 
 
+```
+    def _get_gradients(self, input_text):
+        '''
+        在实际应用中，这个保存梯度的方法也可以进一步优化和定制化。
+        例如，可以只保存特定层的梯度，
+        或者以一定的格式来优化存储（例如，稀疏矩阵格式 比如lora）。
+        此代码提供了一个基本的模板，根据需求，可以进行进一步的调整。
+        '''
+        # Set model to training mode to compute gradients
+        self.model.train()
+        
+        inputs = self.tokenizer(input_text, return_tensors='pt')
+        outputs = self.model(**inputs, output_hidden_states=True)
+        logits = outputs.logits
+
+        # Calculate loss
+        shift_labels = inputs["input_ids"][..., 1:].contiguous()
+        loss = torch.nn.functional.cross_entropy(logits.view(-1, logits.size(-1)), shift_labels.view(-1))
+        
+        # Compute gradients
+        self.model.zero_grad()  # Reset gradients
+        loss.backward()  # Calculate new gradients
+
+        # Extract gradients and detach them
+        gradients = {name: param.grad.detach() for name, param in self.model.named_parameters() if param.grad is not None}
+
+        return gradients
+```
+
+
+## taskv
+
+```
+    def calculate_task_vector(self):
+        task_vector = {}
+
+        # Get parameters from each model and calculate task vector.
+        # We will assume both models contain the same parameters keys for simplicity
+        params1 = self.model.named_parameters()
+        params2 = self.model2.named_parameters()
+        dict_params2 = dict(params2)
+
+        for name1, param1 in params1:
+            # Only layers with learnable parameters are considered (Conv, Linear, etc.)
+            if param1.requires_grad:
+                # Calculate the task vector (difference of the parameters)
+                task_vector[name1] = param1.data - dict_params2[name1].data
+
+        return task_vector
+
+```
+
+
 # 保存
+
+```
+    def inference_and_save_info_pipeline(self, output_dir):
+        embeddings_collection = []
+        ppls = []
+
+        for entry in self.dataset:
+            input_text = entry['text']
+            embedding, ppl = self._get_embeddings_and_ppl(input_text)
+            embeddings_collection.append(embedding.cpu().numpy())
+            ppls.append(ppl)
+            all_gradients.append({k: v.cpu().numpy() for k, v in gradients.items()})
+
+
+
+```
+
