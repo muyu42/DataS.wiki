@@ -4,6 +4,13 @@
 通常需要获取一些模型的激活值或者梯度，比如embeding、ppl、梯度、loss等  
 我们先运行get info 获取这些值，并保存在本地，方便后续计算时调用
 
+```
+    from transformers import LlamaTokenizer, LlamaForCausalLM
+    model = LlamaForCausalLM.from_pretrained(args.model_name_or_path, device_map="auto", cache_dir='../cache', output_hidden_states=True)
+    tokenizer = LlamaTokenizer.from_pretrained(args.model_name_or_path, cache_dir='../cache')
+    model.eval()
+```
+
 # embeding
 
 取最后一层，然后归一化，注意张量维度size
@@ -13,13 +20,11 @@
     def _get_embeddings(self, input_text, max_length=1024):
         inputs = self.tokenizer(input_text, return_tensors="pt", truncation=True, max_length=max_length)#.to(device)
         with torch.no_grad(): # 推理
-            outputs = self.model(**inputs, output_hidden_states=True)
-
+            outputs = self.model(**inputs, output_hidden_states=True)#output_hidden_states=True可以在推理这里也可以在模型实例化时定义
 
         hidden_states = outputs.hidden_states
         embeddings = hidden_states[-1]  # Using the last layer hidden state
         sentence_embedding = embeddings.mean(dim=1)
-
         return sentence_embedding#.to('cpu')
 ```
 
@@ -30,9 +35,8 @@
         inputs = self.tokenizer(input_text, return_tensors='pt')
         with torch.no_grad():
             outputs = self.model(**inputs, output_hidden_states=True)
-        logits = outputs.logits
-        
 
+        logits = outputs.logits
         # Calculate PPL
         shift_logits = logits[..., :-1, :].contiguous()
         shift_labels = inputs["input_ids"][..., 1:].contiguous()
@@ -50,6 +54,7 @@
         inputs = self.tokenizer(input_text, return_tensors="pt", truncation=True, max_length=max_length)#.to(device)
         with torch.no_grad(): 
             outputs = model(input_ids, labels=input_ids.contiguous())
+
         loss = outputs.loss
         perplexity = torch.exp(loss)
         return perplexity #.to('cpu')
